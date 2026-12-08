@@ -1,19 +1,11 @@
 -- ============================================================
--- Starbucks Analysis - SQL Script
--- Creates the database, tables, and runs the KPI queries
+-- PART 1: SETUP — run this first, then run notebook 03 to load the data
 -- ============================================================
-
-
--- ------------------------------------------------------------
--- 1. SETUP: Create the database
--- ------------------------------------------------------------
-CREATE DATABASE starbucks_analysis;
+CREATE DATABASE IF NOT EXISTS starbucks_analysis;
 USE starbucks_analysis;
 
-
--- ------------------------------------------------------------
--- 2. CREATE THE NUTRITION TABLE
--- ------------------------------------------------------------
+-- Rebuild nutrition from scratch (clears the old, mislabelled data)
+DROP TABLE IF EXISTS nutrition;
 CREATE TABLE nutrition (
     id INT AUTO_INCREMENT PRIMARY KEY,
     beverage_category VARCHAR(50),
@@ -21,11 +13,11 @@ CREATE TABLE nutrition (
     beverage_prep VARCHAR(50),
     calories INT,
     total_fat_g DECIMAL(5,1),
-    trans_fat_g DECIMAL(5,1),
     saturated_fat_g DECIMAL(5,1),
+    trans_fat_g DECIMAL(5,1),
+    cholesterol_mg INT,
     sodium_mg INT,
     total_carbohydrates_g INT,
-    cholesterol_mg INT,
     dietary_fibre_g INT,
     sugars_g INT,
     protein_g DECIMAL(5,1),
@@ -35,133 +27,98 @@ CREATE TABLE nutrition (
     iron_pct_dv DECIMAL(5,1),
     caffeine_mg DECIMAL(5,1)
 );
-
--- Check the table was made correctly
 DESCRIBE nutrition;
 
-
--- ------------------------------------------------------------
--- 3. CREATE THE STORES TABLE
--- ------------------------------------------------------------
 DROP TABLE IF EXISTS stores;
 CREATE TABLE stores (
     store_id INT PRIMARY KEY,
     store_name VARCHAR(150),
     ownership_type VARCHAR(50),
+    city VARCHAR(100),
     state_region VARCHAR(50),
     country_code VARCHAR(5),
     longitude DECIMAL(9,6),
     latitude DECIMAL(9,6)
 );
-
--- Check the table was made correctly
 DESCRIBE stores;
 
 
--- ------------------------------------------------------------
--- 4. CHECK THE DATA LOADED CORRECTLY
--- (Data is loaded using the Python notebook: 03_load_to_mysql)
--- ------------------------------------------------------------
+-- ============================================================
+-- PART 2: CHECKS — run after notebook 03 has loaded the data
+-- ============================================================
+SHOW TABLES;
 
--- Nutrition should have 242 rows
-SELECT COUNT(*) FROM nutrition;
-
--- Should be 23 (the "Varies" caffeine values)
-SELECT COUNT(*) FROM nutrition WHERE caffeine_mg IS NULL;
-
--- Look at the first few rows
+SELECT COUNT(*) FROM nutrition;                              -- expect 242
+SELECT COUNT(*) FROM nutrition WHERE caffeine_mg IS NULL;    -- expect 23 ("Varies" + 1 blank)
 SELECT * FROM nutrition LIMIT 5;
 
--- Stores should have 25,600 rows
-SELECT COUNT(*) FROM stores;
+SELECT COUNT(*) FROM stores;                                 -- expect 25,248 (Starbucks brand only, 1 duplicate removed)
+SELECT COUNT(*) FROM stores
+WHERE latitude IS NULL OR longitude IS NULL;                 -- expect 0
 
 
 -- ============================================================
--- KPI QUERIES (these feed the Tableau dashboard)
+-- PART 3: KPI QUERIES
 -- ============================================================
 
-
--- ------------------------------------------------------------
--- KPI CARDS: total drinks, average calories, sugar, caffeine
--- ------------------------------------------------------------
+-- KPI cards. Rows are drink x size x milk variants, so count distinct drinks separately.
+-- Category is included because two different drinks are both named "Coffee".
 SELECT
-    COUNT(*) AS total_beverages,
-    ROUND(AVG(calories), 2) AS avg_calories,
-    ROUND(AVG(sugars_g), 2) AS avg_sugar,
-    ROUND(AVG(caffeine_mg), 2) AS avg_caffeine
+    COUNT(*)                                    AS total_variants,   -- 242
+    COUNT(DISTINCT beverage_category, beverage) AS total_drinks,     -- 34
+    ROUND(AVG(calories), 2)                     AS avg_calories,
+    ROUND(AVG(sugars_g), 2)                     AS avg_sugar,
+    ROUND(AVG(caffeine_mg), 2)                  AS avg_caffeine      -- AVG skips the 23 NULLs
 FROM nutrition;
 
-
--- ------------------------------------------------------------
--- Average calories by category (highest first)
--- ------------------------------------------------------------
+-- Average calories by category
 SELECT beverage_category, ROUND(AVG(calories), 2) AS avg_calories
 FROM nutrition
 GROUP BY beverage_category
 ORDER BY avg_calories DESC;
 
-
--- ------------------------------------------------------------
--- Top 5 highest caffeine drinks
--- ------------------------------------------------------------
+-- Top 5 highest caffeine drinks (one row = one specific size/prep, not a total)
 SELECT beverage, beverage_prep, caffeine_mg
 FROM nutrition
 ORDER BY caffeine_mg DESC
 LIMIT 5;
 
-
--- ------------------------------------------------------------
--- How many drinks in each category (for the pie chart)
--- ------------------------------------------------------------
-SELECT beverage_category, COUNT(*) AS beverage_count
+-- Variants per category (pie chart)
+SELECT beverage_category, COUNT(*) AS variant_count
 FROM nutrition
 GROUP BY beverage_category
-ORDER BY beverage_count DESC;
+ORDER BY variant_count DESC;
 
-
--- ------------------------------------------------------------
--- Average caffeine by category (highest first)
--- ------------------------------------------------------------
+-- Average caffeine by category
 SELECT beverage_category, ROUND(AVG(caffeine_mg), 2) AS avg_caffeine
 FROM nutrition
 GROUP BY beverage_category
 ORDER BY avg_caffeine DESC;
 
-
--- ------------------------------------------------------------
--- Number of stores in each country (highest first)
--- ------------------------------------------------------------
+-- Stores per country
 SELECT country_code, COUNT(store_id) AS store_count
 FROM stores
 GROUP BY country_code
 ORDER BY store_count DESC;
 
-
--- ------------------------------------------------------------
--- Total number of countries with a Starbucks
--- ------------------------------------------------------------
+-- Number of countries
 SELECT COUNT(DISTINCT country_code) AS total_countries FROM stores;
 
-
--- ------------------------------------------------------------
--- Total number of stores
--- ------------------------------------------------------------
+-- Total stores
 SELECT COUNT(DISTINCT store_id) AS total_stores FROM stores;
 
-
--- ------------------------------------------------------------
--- Top 10 states/regions by number of stores
--- ------------------------------------------------------------
-SELECT state_region, COUNT(store_id) AS store_count
+-- Top 10 regions. Region codes repeat across countries ("11" exists in 8),
+-- so group by country AND region.
+SELECT country_code, state_region, COUNT(store_id) AS store_count
 FROM stores
-GROUP BY state_region
+GROUP BY country_code, state_region
 ORDER BY store_count DESC
 LIMIT 10;
 
-
--- ------------------------------------------------------------
--- How many stores can be shown on the map (have coordinates)
--- ------------------------------------------------------------
-SELECT COUNT(store_id) AS stores_with_coordinates
+-- Top 10 cities (city names also repeat across countries, so group with country)
+SELECT country_code, city, COUNT(store_id) AS store_count
 FROM stores
-WHERE latitude IS NOT NULL AND longitude IS NOT NULL;
+WHERE city IS NOT NULL
+GROUP BY country_code, city
+ORDER BY store_count DESC
+LIMIT 10;
