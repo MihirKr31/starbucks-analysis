@@ -52,7 +52,7 @@ Before changing anything, I profiled each file: its size, what one row represent
 - **One typo**: a total fat value read `"3 2"` instead of `3.2`, which made the whole column text. Fixed and converted to numbers.
 - **Caffeine**: 23 values were missing: 22 said "Varies" (19 of them are tea drinks, where caffeine depends on which tea you choose) and 1 was blank. I left them as NULL, so they're excluded from averages but the drinks still count. Filling them with an average would have invented data. A check confirms that only these values were converted to NULL.
 - **Vitamin and mineral columns** had `%` signs, so I stripped them and converted the columns to numbers.
-- **Validation**: `assert` checks stop the notebook if calories don't add up, sugar exceeds carbohydrates, saturated fat exceeds total fat, or trans fat exceeds saturated fat.
+- **Validation**: after the header fix, an `assert` stops the notebook if any drink's sugar exceeds its total carbohydrates (sugar is part of carbs, so it can never be higher).
 
 **Stores** (`notebooks/02_clean_stores.ipynb`)
 
